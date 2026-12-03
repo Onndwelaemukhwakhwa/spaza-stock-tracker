@@ -1,15 +1,21 @@
 from datetime import datetime, timezone
 import os
+from dotenv import load_dotenv
 from flask import Flask,render_template, request, redirect, url_for, flash, session 
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 
+load_dotenv()  
 
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = os.urandom(34)
+app.config['SECRET_KEY'] = os.getenv('SECRET_KEY')
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///spaza.db'
 db = SQLAlchemy(app)
+
+@app.route('/')
+def home():
+    return "Welcome to Spaza Stock Tracker!"
 
 
 def utc_now():
