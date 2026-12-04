@@ -1,0 +1,16 @@
+
+{%block head%}
+  {%endblock%}
+  
+  {%block body%}
+  <div class="container">
+  <h1>Welcome</h1>
+  <form id="auth-form" action="{{url_for('login')}}" method="post">
+  <input type="text" name="id" placeholder="User-ID" class="input-field">
+  <input type="password" name="password" placeholder="password" class="input-field">
+  <input type="submit" value="Login" class="btn-login" >
+  <input type="button" value="Register" class="btn-register" >
+  </form>
+  </div>
+  
+  {%endblock%}
