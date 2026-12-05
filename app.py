@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from functools import wraps
 import os
 from dotenv import load_dotenv
-from flask import Flask,render_template, request, redirect, url_for, flash, session 
+from flask import Flask,render_template, request, redirect, url_for, flash, session ,abort
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -14,6 +14,15 @@ app.config['SECRET_KEY'] = os.getenv('SECRET_KEY')
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///spaza.db'
 db = SQLAlchemy(app)
 
+#------------helpers----------------# 
+def utc_now():
+   
+    return datetime.now(timezone.utc)
+
+
+def current_user():
+    return db.session.get(User, session.get('user_id'))
+
 def login_required(f):
     @wraps(f)
     def wrapper(*args, **kwargs):
@@ -22,62 +31,17 @@ def login_required(f):
         return f(*args, **kwargs)
     return wrapper
 
-def current_user():
-    return db.session.get(User, session.get('user_id'))
+def owner_required(f):
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        if 'user_id' not in session:
+            return redirect(url_for('login'))
+        if current_user().role != 'owner':
+            abort(403)
+        return f(*args, **kwargs)
+    return wrapper
 
-#home route
-@app.route("/")
-def home():
-    if 'user_id' in session:
-        return redirect(url_for('dashboard'))
-    return redirect(url_for('login'))
-
-@app.route("/login", methods=['GET', 'POST'])
-def login():
-    if request.method == 'POST':
-        username = request.form['username'].strip()
-        password = request.form['password']
-        user = User.query.filter_by(username=username).first()
-        if user and user.check_password(password):
-            session.clear()
-            session['user_id'] = user.id
-            return redirect(url_for('dashboard'))
-        return render_template("login.html", error="Wrong username or password")
-    return render_template("login.html")  
-    
-#Register
-@app.route("/register",methods=['POST'])
-def register():
-  if request.method == 'POST':
-    id = request.form['id']
-    spaza_id = request.form['spaza_id']
-    role = request.form['role']
-    username = request.form['username']
-    password = request.form['password']
-    user = User.query.filter_by(id=id).first()
-    if user: 
-        return render_template("index.html",error="User already logged")
-    else:
-     new_user = User(username=username)  
-     new_user.set_password(password)
-     db.session.add(new_user)
-     db.session.commit()
-     session['id'] = id
-     return redirect(url_for('dashboard'))
-
- @app.route("/logout")
-def logout():
-    session.clear()
-    return redirect(url_for('login'))
-
-@app.route("/dashboard")
-@login_required
-def dashboard():
-    return render_template("dashboard.html", user=current_user())
-def utc_now():
-   
-    return datetime.now(timezone.utc)
-
+#-----------------models-----------------#
 
 class Spaza(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -151,8 +115,163 @@ class SaleItem(db.Model):
 
     item = db.relationship('Item')
 
- 
-    
+ #------------------routes-----------------#
+
+
+#home route
+@app.route("/")
+def home():
+    if 'user_id' in session:
+        return redirect(url_for('dashboard'))
+    return redirect(url_for('login'))
+
+@app.route("/login", methods=['GET', 'POST'])
+def login():
+    if request.method == 'POST':
+        username = request.form['username'].strip()
+        password = request.form['password']
+        user = User.query.filter_by(username=username).first()
+        if user and user.check_password(password):
+            session.clear()
+            session['user_id'] = user.id
+            return redirect(url_for('dashboard'))
+        return render_template("login.html", error="Wrong username or password")
+    return render_template("login.html")  
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for('login'))
+
+@app.route("/dashboard")
+@login_required
+def dashboard():
+    return render_template("dashboard.html", user=current_user())
+
+@app.route("/items", methods=['GET', 'POST'])
+@owner_required
+def items():
+    user = current_user()
+    if request.method == 'POST':
+        name = request.form['name'].strip()
+        try:
+            price_cents = round(float(request.form['price']) * 100)
+            stock = int(request.form['stock'])
+            threshold = int(request.form['threshold'])
+        except ValueError:
+            flash("Please enter valid numbers.")
+            return redirect(url_for('items'))
+
+        if not name or price_cents <= 0 or stock < 0 or threshold < 0:
+            flash("Name is required, price must be above 0, and stock can't be negative.")
+            return redirect(url_for('items'))
+
+        if Item.query.filter_by(spaza_id=user.spaza_id, name=name).first():
+            flash("That item already exists in your shop.")
+            return redirect(url_for('items'))
+
+        db.session.add(Item(spaza_id=user.spaza_id, name=name,
+                            price_cents=price_cents,
+                            stock_quantity=stock,
+                            low_stock_threshold=threshold))
+        db.session.commit()
+        flash("Item added.")
+        return redirect(url_for('items'))
+
+    shop_items = Item.query.filter_by(spaza_id=user.spaza_id).order_by(Item.name).all()
+    return render_template("items.html", items=shop_items)
+
+@app.route("/items/<int:item_id>/restock", methods=['POST'])
+@owner_required
+def restock(item_id):
+    user = current_user()
+    # filter by spaza_id too, so an owner can't touch another shop's item
+    item = Item.query.filter_by(id=item_id, spaza_id=user.spaza_id).first_or_404()
+    try:
+        qty = int(request.form['quantity'])
+    except ValueError:
+        flash("Enter a whole number.")
+        return redirect(url_for('items'))
+    if qty <= 0:
+        flash("Quantity must be above 0.")
+        return redirect(url_for('items'))
+    item.stock_quantity += qty
+    db.session.commit()
+    flash(f"Added {qty} to {item.name}.")
+    return redirect(url_for('items'))
+
+@app.route("/sales/new", methods=['GET', 'POST'])
+@login_required
+def new_sale():
+    user = current_user()
+    shop_items = Item.query.filter_by(spaza_id=user.spaza_id).order_by(Item.name).all()
+
+    if request.method == 'POST':
+        payment_method = request.form.get('payment_method')
+        if payment_method not in ('cash', 'card'):
+            flash("Choose cash or card.")
+            return redirect(url_for('new_sale'))
+
+        lines = []
+        total = 0
+        for item in shop_items:
+            raw = request.form.get(f'qty_{item.id}', '').strip()
+            if raw in ('', '0'):
+                continue
+            try:
+                qty = int(raw)
+            except ValueError:
+                flash(f"Invalid quantity for {item.name}.")
+                return redirect(url_for('new_sale'))
+            if qty < 0:
+                flash(f"Quantity for {item.name} can't be negative.")
+                return redirect(url_for('new_sale'))
+            if qty > item.stock_quantity:
+                flash(f"Not enough {item.name} in stock (only {item.stock_quantity} left).")
+                return redirect(url_for('new_sale'))
+            lines.append((item, qty))
+            total += item.price_cents * qty
+
+        if not lines:
+            flash("Add at least one item.")
+            return redirect(url_for('new_sale'))
+
+        try:
+            sale = Sale(spaza_id=user.spaza_id, recorded_by=user.id,
+                        payment_method=payment_method, total_cents=total)
+            db.session.add(sale)
+            for item, qty in lines:
+                sale.lines.append(SaleItem(item_id=item.id, quantity=qty,
+                                           price_cents_at_sale=item.price_cents))
+                item.stock_quantity -= qty
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            flash("Something went wrong. The sale was not saved.")
+            return redirect(url_for('new_sale'))
+
+        flash(f"Sale recorded: R{total / 100:.2f} ({payment_method}).")
+        return redirect(url_for('new_sale'))
+
+    return render_template("new_sale.html", items=shop_items)
+
+
+def seed():
+    if Spaza.query.first():
+        return  # already seeded
+
+    shop = Spaza(name='Test Spaza', location='Vereeniging')
+    db.session.add(shop)
+    db.session.commit()  # commit so shop.id exists
+
+    owner = User(spaza_id=shop.id, username='owner1', role='owner')
+    owner.set_password('owner123')
+    staff = User(spaza_id=shop.id, username='staff1', role='staff')
+    staff.set_password('staff123')
+    db.session.add_all([owner, staff])
+    db.session.commit()    
+
+   
     
 if __name__ == '__main__':
     with app.app_context():
