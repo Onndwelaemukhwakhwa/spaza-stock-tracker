@@ -7,6 +7,7 @@ from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 
 load_dotenv()  
+MIN_PASSWORD_LENGTH = 8
 
 
 app = Flask(__name__)
@@ -22,6 +23,9 @@ def utc_now():
 
 def current_user():
     return db.session.get(User, session.get('user_id'))
+
+def username_taken(username):
+    return User.query.filter(db.func.lower(User.username) == username.lower()).first() is not None
 
 def login_required(f):
     @wraps(f)
@@ -255,6 +259,78 @@ def new_sale():
 
     return render_template("new_sale.html", items=shop_items)
 
+@app.route("/register", methods=['GET', 'POST'])
+def register():
+    # Public sign-up for a NEW shop owner. Role and shop are decided here on the
+    # server: the form can never choose them.
+    if request.method == 'POST':
+        shop_name = request.form['shop_name'].strip()
+        location = request.form['location'].strip()
+        username = request.form['username'].strip()
+        password = request.form['password']
+        confirm = request.form['confirm']
+
+        error = None
+        if not shop_name or not location or not username:
+            error = "Please fill in every field."
+        elif len(password) < MIN_PASSWORD_LENGTH:
+            error = f"Password must be at least {MIN_PASSWORD_LENGTH} characters."
+        elif password != confirm:
+            error = "Passwords do not match."
+        elif username_taken(username):
+            error = "That username is already taken."
+
+        if error:
+            return render_template("register.html", error=error)
+
+        try:
+            shop = Spaza(name=shop_name, location=location)
+            db.session.add(shop)
+            db.session.flush()  # gives shop.id without committing yet
+            owner = User(spaza_id=shop.id, username=username, role='owner')
+            owner.set_password(password)
+            db.session.add(owner)
+            db.session.commit()  # shop and owner are saved together, or not at all
+        except Exception:
+            db.session.rollback()
+            return render_template("register.html", error="Could not create the account. Try another username.")
+
+        session.clear()
+        session['user_id'] = owner.id
+        return redirect(url_for('dashboard'))
+    return render_template("register.html")
+
+
+@app.route("/staff", methods=['GET', 'POST'])
+@owner_required
+def staff():
+    owner = current_user()
+    if request.method == 'POST':
+        username = request.form['username'].strip()
+        password = request.form['password']
+
+        if not username:
+            flash("Username is required.")
+        elif len(password) < MIN_PASSWORD_LENGTH:
+            flash(f"Password must be at least {MIN_PASSWORD_LENGTH} characters.")
+        elif username_taken(username):
+            flash("That username is already taken.")
+        else:
+            try:
+                # shop and role come from the logged-in owner, never from the form
+                member = User(spaza_id=owner.spaza_id, username=username, role='staff')
+                member.set_password(password)
+                db.session.add(member)
+                db.session.commit()
+                flash(f"Staff account '{username}' created.")
+            except Exception:
+                db.session.rollback()
+                flash("Could not create the account.")
+        return redirect(url_for('staff'))
+
+    team = User.query.filter_by(spaza_id=owner.spaza_id, role='staff').order_by(User.username).all()
+    return render_template("staff.html", team=team)
+
 
 def seed():
     if Spaza.query.first():
@@ -276,4 +352,5 @@ def seed():
 if __name__ == '__main__':
     with app.app_context():
         db.create_all()
+        seed()
     app.run(debug=True)        

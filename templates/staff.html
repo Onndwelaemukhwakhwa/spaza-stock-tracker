@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Staff{% endblock %}
+
+{% block body %}
+<h1>Staff accounts</h1>
+
+<h2>Add staff member</h2>
+<form method="post" class="card">
+    <input type="text" name="username" placeholder="Username" required>
+    <input type="password" name="password" placeholder="Password (min 8 characters)" minlength="8" required>
+    <button type="submit">Create staff account</button>
+</form>
+
+<h2>Your staff</h2>
+<div class="table-wrap">
+<table>
+    <tr><th>Username</th><th>Added</th></tr>
+    {% for member in team %}
+    <tr><td>{{ member.username }}</td><td>{{ member.created_at.strftime('%Y-%m-%d') }}</td></tr>
+    {% else %}
+    <tr><td colspan="2">No staff accounts yet.</td></tr>
+    {% endfor %}
+</table>
+</div>
+{% endblock %}

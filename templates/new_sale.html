@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Record a sale{% endblock %}
+
+{% block body %}
+<h1>Record a sale</h1>
+
+<form method="post">
+    <div class="table-wrap">
+    <table>
+        <tr><th>Item</th><th>Price</th><th>In stock</th><th>Quantity</th></tr>
+        {% for item in items %}
+        <tr>
+            <td>{{ item.name }}{% if item.is_low_stock() %} <strong class="low">(LOW)</strong>{% endif %}</td>
+            <td>R{{ '%.2f' % (item.price_cents / 100) }}</td>
+            <td>{{ item.stock_quantity }}</td>
+            <td><input name="qty_{{ item.id }}" type="number" min="0" max="{{ item.stock_quantity }}" value="0"></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4">No items in stock yet. Ask the owner to add some.</td></tr>
+        {% endfor %}
+    </table>
+    </div>
+
+    <p>
+        Payment:
+        <label class="radio"><input type="radio" name="payment_method" value="cash" checked> Cash</label>
+        <label class="radio"><input type="radio" name="payment_method" value="card"> Card</label>
+    </p>
+    <button type="submit">Record sale</button>
+</form>
+{% endblock %}

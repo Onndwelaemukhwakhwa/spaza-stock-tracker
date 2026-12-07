@@ -3,10 +3,29 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    {%block head%} {% endblock%}
-    <link rel="stylesheet" href="{{ url_for('static',filename='css/style.css')}}">
+    <title>{% block title %}Spaza Stock Tracker{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    {% block head %}{% endblock %}
 </head>
 <body>
-   {%block body%} {% endblock%} 
+    {% if user %}
+    <nav class="nav">
+        <span class="brand">{{ user.spaza.name }}</span>
+        <a href="{{ url_for('dashboard') }}">Home</a>
+        <a href="{{ url_for('new_sale') }}">Record sale</a>
+        {% if user.role == 'owner' %}
+        <a href="{{ url_for('items') }}">Items</a>
+        <a href="{{ url_for('staff') }}">Staff</a>
+        {% endif %}
+        <a href="{{ url_for('logout') }}" class="right">Log out ({{ user.username }})</a>
+    </nav>
+    {% endif %}
+
+    <main class="container">
+        {% for message in get_flashed_messages() %}
+        <p class="flash">{{ message }}</p>
+        {% endfor %}
+        {% block body %}{% endblock %}
+    </main>
 </body>
 </html>
