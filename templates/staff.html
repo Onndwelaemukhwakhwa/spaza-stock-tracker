@@ -6,8 +6,9 @@
 
 <h2>Add staff member</h2>
 <form method="post" class="card">
-    <input type="text" name="username" placeholder="Username" required>
-    <input type="password" name="password" placeholder="Password (min 8 characters)" minlength="8" required>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="text" name="username" placeholder="Username (3 to 30 letters, numbers, . - _)" minlength="3" maxlength="30" pattern="[A-Za-z0-9_.\-]+" autocomplete="off" required>
+    <input type="password" name="password" placeholder="Password (min 8 characters)" minlength="8" maxlength="128" autocomplete="new-password" required>
     <button type="submit">Create staff account</button>
 </form>
 

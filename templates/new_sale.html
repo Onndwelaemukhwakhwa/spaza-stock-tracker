@@ -5,6 +5,7 @@
 <h1>Record a sale</h1>
 
 <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="table-wrap">
     <table>
         <tr><th>Item</th><th>Price</th><th>In stock</th><th>Quantity</th></tr>
