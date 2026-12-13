@@ -5,22 +5,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Spaza Stock Tracker{% endblock %}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    {% block head %}{% endblock %}
 </head>
-<body>
+<body class="{% block bodyclass %}page-{{ request.endpoint or 'error' }}{% endblock %}">
     {% if user %}
     <nav class="nav">
         <span class="brand">{{ user.spaza.name }}</span>
         <a href="{{ url_for('dashboard') }}">Home</a>
-        <a href="{{ url_for('new_sale') }}">Record sale</a>
-        {% if user.role == 'owner' %}
-        <a href="{{ url_for('items') }}">Items</a>
-        <a href="{{ url_for('staff') }}">Staff</a>
-        {% endif %}
+        {% if can('sell') %}<a href="{{ url_for('new_sale') }}">Record sale</a>{% endif %}
+        {% if can('manage_items') %}<a href="{{ url_for('items') }}">Items</a>{% endif %}
+        {% if can('manage_staff') %}<a href="{{ url_for('staff') }}">Staff</a>{% endif %}
+        {% if can('view_activity') %}<a href="{{ url_for('activity') }}">Activity</a>{% endif %}
+        <a href="{{ url_for('change_password') }}">Account</a>
         <form method="post" action="{{ url_for('logout') }}" class="logout">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit" class="linkbtn">Log out ({{ user.username }})</button>
-</form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="linkbtn">Log out ({{ user.username }})</button>
+        </form>
     </nav>
     {% endif %}
 

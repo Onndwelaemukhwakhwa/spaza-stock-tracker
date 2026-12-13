@@ -2,7 +2,8 @@
 {% block title %}Staff{% endblock %}
 
 {% block body %}
-<h1>Staff accounts</h1>
+<div class="staff">
+    <h1>Staff accounts</h1>
 
 <h2>Add staff member</h2>
 <form method="post" class="card">
@@ -15,12 +16,37 @@
 <h2>Your staff</h2>
 <div class="table-wrap">
 <table>
-    <tr><th>Username</th><th>Added</th></tr>
+    <tr><th>Username</th><th>Status</th><th>Added</th><th>Actions</th></tr>
     {% for member in team %}
-    <tr><td>{{ member.username }}</td><td>{{ member.created_at.strftime('%Y-%m-%d') }}</td></tr>
+    <tr class="{{ '' if member.active else 'removed' }}">
+        <td>{{ member.username }}</td>
+        <td>{% if member.active %}<span class="badge ok">Active</span>{% else %}<span class="badge off">Removed</span>{% endif %}</td>
+        <td>{{ member.created_at.strftime('%Y-%m-%d') }}</td>
+        <td>
+            {% if member.active %}
+            <form method="post" action="{{ url_for('reset_staff_password', member_id=member.id) }}" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="password" name="password" placeholder="New password" minlength="8" maxlength="128" autocomplete="new-password" required>
+                <button type="submit">Reset</button>
+            </form>
+            <form method="post" action="{{ url_for('remove_staff', member_id=member.id) }}" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="danger">Remove access</button>
+            </form>
+            {% else %}
+            <form method="post" action="{{ url_for('restore_staff', member_id=member.id) }}" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit">Restore access</button>
+            </form>
+            {% endif %}
+        </td>
+    </tr>
     {% else %}
-    <tr><td colspan="2">No staff accounts yet.</td></tr>
+    <tr><td colspan="4">No staff accounts yet.</td></tr>
     {% endfor %}
 </table>
+</div>
+<p class="hint">Removing access logs the person out straight away and keeps their past sales on record.</p>
+
 </div>
 {% endblock %}

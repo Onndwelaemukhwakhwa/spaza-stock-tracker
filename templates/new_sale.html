@@ -2,7 +2,8 @@
 {% block title %}Record a sale{% endblock %}
 
 {% block body %}
-<h1>Record a sale</h1>
+<div class="new-sale"> 
+    <h1>Record a sale</h1>
 
 <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -29,4 +30,6 @@
     </p>
     <button type="submit">Record sale</button>
 </form>
+</div>
+
 {% endblock %}

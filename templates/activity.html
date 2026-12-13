@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Activity{% endblock %}
+
+{% block body %}
+<div class="activity">
+    <h1>Activity log</h1>
+
+<h2>Last 24 hours</h2>
+<div class="stats">
+    <div class="stat"><span>Failed logins</span><strong>{{ counts.get('login_failed', 0) }}</strong></div>
+    <div class="stat"><span>Lockouts</span><strong>{{ counts.get('login_lockout', 0) }}</strong></div>
+    <div class="stat"><span>Blocked actions</span><strong>{{ counts.get('permission_denied', 0) }}</strong></div>
+    <div class="stat"><span>Rejected forms</span><strong>{{ counts.get('csrf_failed', 0) }}</strong></div>
+</div>
+
+<h2>Latest 100 events</h2>
+<div class="table-wrap">
+<table>
+    <tr><th>Time</th><th>Who</th><th>What</th><th>Details</th><th>From</th></tr>
+    {% for r in rows %}
+    <tr class="{{ 'alert' if r.alert else '' }}">
+        <td>{{ r.time }}</td>
+        <td>{{ r.who }}</td>
+        <td>{{ r.action }}</td>
+        <td>{{ r.detail }}</td>
+        <td>{{ r.ip }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5">Nothing recorded yet.</td></tr>
+    {% endfor %}
+</table>
+</div>
+<p class="hint">Times are South African time. Entries are kept for 180 days. Highlighted rows may need your attention.</p>
+</div>
+</div>
+
+{% endblock %}

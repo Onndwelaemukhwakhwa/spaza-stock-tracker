@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 body { font-family: system-ui, sans-serif; margin: 0; background: #f5f5f5; color: #222; }
-.container { max-width: 720px; margin: 0 auto; padding: 16px; }
+.container { max-width: 720px; margin: 16px auto; padding: 16px; background: rgba(255,255,255,0.9); border-radius: 10px; }
 .nav { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: #1f4e79; padding: 10px 16px; }
 .nav a, .nav .brand { color: #fff; text-decoration: none; }
 .nav .brand { font-weight: bold; margin-right: auto; }
@@ -10,17 +10,46 @@ form.logout { margin: 0; }
 .card label { display: flex; flex-direction: column; gap: 4px; }
 input { padding: 10px; font-size: 16px; border: 1px solid #bbb; border-radius: 6px; }
 button, .btn { display: inline-block; padding: 10px 16px; font-size: 16px; background: #1f4e79; color: #fff; border: 0; border-radius: 6px; text-decoration: none; cursor: pointer; }
+button.danger { background: #b00020; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; background: #fff; }
 th, td { padding: 8px; border-bottom: 1px solid #ddd; text-align: left; }
+tr.removed td { color: #777; }
+tr.alert td { background: #fdecea; }
 .flash { background: #e8f1fb; padding: 10px; border-radius: 6px; }
-.error { color: #b00020; }
+.flash.warn { background: #fff4e5; border: 1px solid #f0b400; }
+.error { color: #b00020;
+}
 .low { color: #b00020; }
-form.inline { display: flex; gap: 6px; }
-form.inline input { width: 80px; }
+.badge { padding: 2px 8px; border-radius: 10px; font-size: 13px; }
+.badge.ok { background: #e3f4e6; color: #1b6e2d; }
+.badge.off { background: #eee; color: #555; }
+form.inline { display: flex; gap: 6px; margin-bottom: 6px; }
+form.inline input { width: 120px; }
 .radio { margin-right: 12px; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 .stat { background: #fff; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; }
 .stat span { font-size: 14px; color: #555; }
 .stat strong { font-size: 22px; }
 .hint { font-size: 14px; color: #555; }
+
+/* Page background photos. One fixed layer behind the page (works on phones too). */
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background-color: #1f4e79;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+body.page-login::before           { background-image: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(img/login.jpg); }
+body.page-register::before        { background-image: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(img/register.jpg); }
+body.page-dashboard::before       { background-image: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(img/dashboard.jpg); }
+body.page-items::before           { background-image: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(img/items.jpg); }
+body.page-new_sale::before        { background-image: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(img/new_sale.jpg); }
+body.page-staff::before           { background-image: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(img/staff.jpg); }
+body.page-activity::before        { background-image: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(img/activity.jpg); }
+body.page-change_password::before { background-image: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(img/password.jpg); }
+body.page-error::before           { background-image: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(img/error.jpg); }

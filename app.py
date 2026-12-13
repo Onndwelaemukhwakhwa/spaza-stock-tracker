@@ -1,6 +1,8 @@
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import wraps
+import logging
+from logging.handlers import RotatingFileHandler
 import os
 import re
 import time
@@ -10,6 +12,7 @@ from flask import (Flask, render_template, request, redirect, url_for,
                    flash, session, abort)
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFProtect, CSRFError
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -57,6 +60,28 @@ csrf = CSRFProtect(app)  # every POST form must carry a valid token
 
 
 # ---------------------------------------------------------------------------
+# Security logging (goes to the console, which hosts collect, and to a file)
+# ---------------------------------------------------------------------------
+security_log = logging.getLogger('spaza.security')
+if not security_log.handlers:
+    security_log.setLevel(logging.INFO)
+    security_log.propagate = False
+    _fmt = logging.Formatter('%(asctime)s %(levelname)s %(message)s')
+    _console = logging.StreamHandler()
+    _console.setFormatter(_fmt)
+    security_log.addHandler(_console)
+    try:  # a file is a bonus: some hosts don't allow writing files
+        _log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logs')
+        os.makedirs(_log_dir, exist_ok=True)
+        _file = RotatingFileHandler(os.path.join(_log_dir, 'security.log'),
+                                    maxBytes=1_000_000, backupCount=3, encoding='utf-8')
+        _file.setFormatter(_fmt)
+        security_log.addHandler(_file)
+    except OSError:
+        pass
+
+
+# ---------------------------------------------------------------------------
 # HTTPS + security headers
 # ---------------------------------------------------------------------------
 CSP = ("default-src 'self'; "
@@ -73,7 +98,7 @@ CSP = ("default-src 'self'; "
 
 @app.before_request
 def force_https():
-    if IS_PROD and not request.is_secure:
+    if IS_PROD and not request.is_secure and request.path != '/healthz':
         return redirect(request.url.replace('http://', 'https://', 1), code=301)
 
 
@@ -109,6 +134,12 @@ def clean_text(value):
     """Trim, collapse whitespace and strip control characters."""
     value = ' '.join((value or '').split())
     return CONTROL_CHARS.sub('', value)
+
+
+def safe_log_text(value, max_len=200):
+    """Make text safe to write to a log: one line, no quotes, limited length.
+    Stops attackers forging log lines with newlines (log injection)."""
+    return clean_text(str(value or '')).replace('"', "'")[:max_len]
 
 
 def parse_int(raw, lo, hi):
@@ -168,9 +199,21 @@ def utc_now():
     return datetime.now(timezone.utc)
 
 
+def naive_utc_now():
+    # The database stores UTC without a timezone label.
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 def current_user():
+    """The logged-in user, or None. A session stops working the moment the account
+    is removed or its password changes (session_version no longer matches)."""
     uid = session.get('user_id')
-    return db.session.get(User, uid) if uid else None
+    if not uid:
+        return None
+    user = db.session.get(User, uid)
+    if user is None or not user.active or session.get('sv') != user.session_version:
+        return None
+    return user
 
 
 def login_required(f):
@@ -183,22 +226,38 @@ def login_required(f):
     return wrapper
 
 
-def owner_required(f):
-    @wraps(f)
-    def wrapper(*args, **kwargs):
-        user = current_user()
-        if user is None:
-            session.clear()
-            return redirect(url_for('login'))
-        if user.role != 'owner':
-            abort(403)
-        return f(*args, **kwargs)
-    return wrapper
+# Permission control: one table says who may do what. Routes ask for a
+# permission, never for a role name.
+PERMISSIONS = {
+    'owner': {'sell', 'manage_items', 'manage_staff', 'view_activity'},
+    'staff': {'sell'},
+}
+
+
+def can(permission):
+    user = current_user()
+    return bool(user and permission in PERMISSIONS.get(user.role, set()))
+
+
+def permission_required(permission):
+    def decorator(f):
+        @wraps(f)
+        def wrapper(*args, **kwargs):
+            user = current_user()
+            if user is None:
+                session.clear()
+                return redirect(url_for('login'))
+            if permission not in PERMISSIONS.get(user.role, set()):
+                audit('permission_denied', f"{request.method} {request.path} needs {permission}", user=user)
+                abort(403)
+            return f(*args, **kwargs)
+        return wrapper
+    return decorator
 
 
 @app.context_processor
 def inject_user():
-    return {'user': current_user()}
+    return {'user': current_user(), 'can': can}
 
 
 # Used to burn the same time whether or not a username exists (no timing leak).
@@ -224,6 +283,8 @@ class User(db.Model):
     username = db.Column(db.String(50), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(10), nullable=False)  # 'owner' or 'staff'
+    active = db.Column(db.Boolean, nullable=False, default=True)  # False = access removed
+    session_version = db.Column(db.Integer, nullable=False, default=0)  # bump to log the user out everywhere
     created_at = db.Column(db.DateTime, default=utc_now)
 
     spaza = db.relationship('Spaza', backref='users')
@@ -281,6 +342,58 @@ class SaleItem(db.Model):
     item = db.relationship('Item')
 
 
+class AuditLog(db.Model):
+    """Who did what, when, from where. Owners see their own shop's rows only."""
+    id = db.Column(db.Integer, primary_key=True)
+    created_at = db.Column(db.DateTime, default=utc_now, index=True)
+    spaza_id = db.Column(db.Integer, db.ForeignKey('spaza.id'), nullable=True, index=True)
+    username = db.Column(db.String(50))
+    action = db.Column(db.String(40), nullable=False)
+    detail = db.Column(db.String(200))
+    ip = db.Column(db.String(45))
+
+
+AUDIT_RETENTION_DAYS = 180
+
+
+def audit(action, detail='', user=None, spaza_id=None, username=None):
+    """Record a security-relevant event in the log and in the audit table.
+    Call it AFTER the main commit, so it never commits half-finished work."""
+    if user is None and username is None:
+        user = current_user()
+    ip = request.remote_addr if request else None
+    sid = spaza_id if spaza_id is not None else (user.spaza_id if user else None)
+    uname = safe_log_text(username if username is not None else (user.username if user else ''), 50)
+    detail = safe_log_text(detail)
+    security_log.info('event=%s user="%s" shop=%s ip=%s detail="%s"',
+                      action, uname or '-', sid or '-', ip or '-', detail or '-')
+    try:
+        db.session.add(AuditLog(spaza_id=sid, username=uname or None, action=action,
+                                detail=detail or None, ip=ip))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        security_log.error('event=audit_write_failed action=%s', action)
+
+
+def prune_audit():
+    cutoff = naive_utc_now() - timedelta(days=AUDIT_RETENTION_DAYS)
+    AuditLog.query.filter(AuditLog.created_at < cutoff).delete()
+    db.session.commit()
+
+
+def ensure_schema():
+    """Create missing tables and add the two newer user columns to an existing
+    database, so you don't have to delete your data."""
+    db.create_all()
+    cols = {c['name'] for c in inspect(db.engine).get_columns('user')}
+    with db.engine.begin() as conn:
+        if 'active' not in cols:
+            conn.execute(text('ALTER TABLE "user" ADD COLUMN active BOOLEAN NOT NULL DEFAULT TRUE'))
+        if 'session_version' not in cols:
+            conn.execute(text('ALTER TABLE "user" ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0'))
+
+
 # ---------------------------------------------------------------------------
 # Error pages (no stack traces or internal details shown to users)
 # ---------------------------------------------------------------------------
@@ -305,18 +418,26 @@ def too_large(e):
 
 @app.errorhandler(CSRFError)
 def csrf_failed(e):
+    audit('csrf_failed', f"{request.method} {request.path}")
     return error_page(400, "Your form expired or was invalid. Go back, refresh the page and try again.")
 
 
 @app.errorhandler(500)
 def server_error(e):
     db.session.rollback()
+    security_log.error('event=server_error path=%s', safe_log_text(request.path, 100))
     return error_page(500, "Something went wrong on our side. Please try again.")
 
 
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
+@app.route("/healthz")
+def healthz():
+    # For uptime monitors. Reveals nothing about the app.
+    return "ok", 200
+
+
 @app.route("/")
 def home():
     if current_user():
@@ -333,6 +454,7 @@ def login():
         user_key = f"{ip}|{username.lower()}"
 
         if too_many('login', user_key, 5, 300) or too_many('login-ip', ip, 20, 300):
+            security_log.warning('event=login_blocked user="%s" ip=%s', safe_log_text(username, 50), ip)
             return render_template(
                 "login.html",
                 error="Too many attempts. Please wait a few minutes and try again."), 429
@@ -344,21 +466,33 @@ def login():
         # Always run one hash check, so response time doesn't reveal valid usernames.
         password_ok = check_password_hash(user.password_hash if user else DUMMY_HASH,
                                           password[:MAX_PASSWORD_LENGTH])
-        if user and password_ok:
+        if user and password_ok and user.active:
             clear_hits('login', user_key)
             session.clear()  # new session on login (prevents session fixation)
             session.permanent = True
             session['user_id'] = user.id
+            session['sv'] = user.session_version
+            audit('login_success', user=user)
             return redirect(url_for('dashboard'))
 
         note_hit('login', user_key)
         note_hit('login-ip', ip)
+        if user and password_ok and not user.active:
+            audit('login_blocked_removed', "correct password but access was removed", user=user)
+        else:
+            audit('login_failed', username=username, spaza_id=user.spaza_id if user else None)
+        if too_many('login', user_key, 5, 300):
+            audit('login_lockout', "5 failed attempts, locked for 5 minutes",
+                  username=username, spaza_id=user.spaza_id if user else None)
         return render_template("login.html", error="Wrong username or password")
     return render_template("login.html")
 
 
 @app.route("/logout", methods=['POST'])  # POST + CSRF token: another site can't log you out
 def logout():
+    user = current_user()
+    if user:
+        audit('logout', user=user)
     session.clear()
     return redirect(url_for('login'))
 
@@ -370,6 +504,7 @@ def register():
     if request.method == 'POST':
         ip = request.remote_addr or 'unknown'
         if too_many('register', ip, 5, 3600):
+            security_log.warning('event=register_blocked ip=%s', ip)
             return render_template(
                 "register.html",
                 error="Too many sign-ups from this connection. Try again later."), 429
@@ -413,11 +548,56 @@ def register():
         session.clear()
         session.permanent = True
         session['user_id'] = owner.id
+        session['sv'] = owner.session_version
+        audit('shop_registered', f"shop '{shop.name}'", user=owner)
         return redirect(url_for('dashboard'))
     return render_template("register.html")
 
 
+@app.route("/account/password", methods=['GET', 'POST'])
+@login_required
+def change_password():
+    user = current_user()
+    if request.method == 'POST':
+        limit_key = f"user{user.id}"
+        if too_many('pwchange', limit_key, 5, 600):
+            return render_template("password.html",
+                                   error="Too many attempts. Please wait a few minutes."), 429
+
+        current = request.form.get('current', '')
+        new = request.form.get('new', '')
+        confirm = request.form.get('confirm', '')
+
+        error = None
+        if len(current) > MAX_PASSWORD_LENGTH or not user.check_password(current):
+            note_hit('pwchange', limit_key)
+            audit('password_change_failed', "wrong current password", user=user)
+            error = "Your current password is not correct."
+        elif password_error(new):
+            error = password_error(new)
+        elif new != confirm:
+            error = "The new passwords do not match."
+        elif new == current:
+            error = "Choose a password that is different from your current one."
+
+        if error:
+            return render_template("password.html", error=error)
+
+        user.set_password(new)
+        user.session_version += 1      # logs this account out on every other device
+        db.session.commit()
+        session['sv'] = user.session_version  # ...but keeps this device logged in
+        audit('password_changed', user=user)
+        flash("Password changed. Any other devices were logged out.")
+        return redirect(url_for('dashboard'))
+    return render_template("password.html")
+
+
 SA_TZ = timezone(timedelta(hours=2))  # South Africa is UTC+2 all year (no daylight saving)
+
+
+def to_sa_time(dt, fmt):
+    return dt.replace(tzinfo=timezone.utc).astimezone(SA_TZ).strftime(fmt)
 
 
 def start_of_today_utc():
@@ -431,7 +611,7 @@ def start_of_today_utc():
 @login_required
 def dashboard():
     user = current_user()
-    if user.role != 'owner':
+    if not can('manage_items'):  # staff see no reports
         return render_template("dashboard.html", report=None)
 
     since = start_of_today_utc()
@@ -461,11 +641,17 @@ def dashboard():
               .limit(10)
               .all())
     recent_rows = [{
-        'time': s.created_at.replace(tzinfo=timezone.utc).astimezone(SA_TZ).strftime('%H:%M'),
+        'time': to_sa_time(s.created_at, '%H:%M'),
         'by': s.user.username,
         'method': s.payment_method,
         'total_cents': s.total_cents,
     } for s in recent]
+
+    failed_24h = (AuditLog.query
+                  .filter(AuditLog.spaza_id == user.spaza_id,
+                          AuditLog.action.in_(['login_failed', 'login_lockout', 'login_blocked_removed']),
+                          AuditLog.created_at >= naive_utc_now() - timedelta(hours=24))
+                  .count())
 
     report = {
         'cash_cents': totals['cash'],
@@ -474,12 +660,39 @@ def dashboard():
         'count': count,
         'low_items': low_items,
         'recent': recent_rows,
+        'failed_logins_24h': failed_24h,
     }
     return render_template("dashboard.html", report=report)
 
 
+@app.route("/activity")
+@permission_required('view_activity')
+def activity():
+    user = current_user()
+    events = (AuditLog.query
+              .filter_by(spaza_id=user.spaza_id)
+              .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+              .limit(100)
+              .all())
+    rows = [{
+        'time': to_sa_time(e.created_at, '%Y-%m-%d %H:%M'),
+        'who': e.username or '-',
+        'action': e.action.replace('_', ' '),
+        'detail': e.detail or '',
+        'ip': e.ip or '-',
+        'alert': e.action in ('login_failed', 'login_lockout', 'permission_denied',
+                              'csrf_failed', 'login_blocked_removed', 'password_change_failed'),
+    } for e in events]
+    since = naive_utc_now() - timedelta(hours=24)
+    counts = dict(db.session.query(AuditLog.action, db.func.count(AuditLog.id))
+                  .filter(AuditLog.spaza_id == user.spaza_id, AuditLog.created_at >= since,
+                          AuditLog.action.in_(['login_failed', 'login_lockout', 'permission_denied', 'csrf_failed']))
+                  .group_by(AuditLog.action).all())
+    return render_template("activity.html", rows=rows, counts=counts)
+
+
 @app.route("/items", methods=['GET', 'POST'])
-@owner_required
+@permission_required('manage_items')
 def items():
     user = current_user()
     if request.method == 'POST':
@@ -503,6 +716,7 @@ def items():
                                     stock_quantity=stock,
                                     low_stock_threshold=threshold))
                 db.session.commit()
+                audit('item_added', f"{name} at R{price_cents / 100:.2f}, stock {stock}", user=user)
                 flash("Item added.")
             except IntegrityError:
                 db.session.rollback()
@@ -514,7 +728,7 @@ def items():
 
 
 @app.route("/items/<int:item_id>/restock", methods=['POST'])
-@owner_required
+@permission_required('manage_items')
 def restock(item_id):
     user = current_user()
     # filter by spaza_id too, so an owner can't touch another shop's item
@@ -527,12 +741,13 @@ def restock(item_id):
     else:
         item.stock_quantity += qty
         db.session.commit()
+        audit('stock_added', f"{item.name} +{qty}", user=user)
         flash(f"Added {qty} to {item.name}.")
     return redirect(url_for('items'))
 
 
 @app.route("/sales/new", methods=['GET', 'POST'])
-@login_required
+@permission_required('sell')
 def new_sale():
     user = current_user()
     shop_items = Item.query.filter_by(spaza_id=user.spaza_id).order_by(Item.name).all()
@@ -577,6 +792,7 @@ def new_sale():
             flash("Something went wrong. The sale was not saved.")
             return redirect(url_for('new_sale'))
 
+        audit('sale_recorded', f"R{total / 100:.2f} by {payment_method}", user=user)
         flash(f"Sale recorded: R{total / 100:.2f} ({payment_method}).")
         return redirect(url_for('new_sale'))
 
@@ -584,20 +800,20 @@ def new_sale():
 
 
 @app.route("/staff", methods=['GET', 'POST'])
-@owner_required
+@permission_required('manage_staff')
 def staff():
     owner = current_user()
     if request.method == 'POST':
         username = clean_text(request.form.get('username'))
         password = request.form.get('password', '')
-        staff_count = User.query.filter_by(spaza_id=owner.spaza_id, role='staff').count()
+        staff_count = User.query.filter_by(spaza_id=owner.spaza_id, role='staff', active=True).count()
 
         if not USERNAME_RE.match(username):
             flash("Username must be 3 to 30 characters: letters, numbers, dot, dash or underscore.")
         elif password_error(password):
             flash(password_error(password))
         elif staff_count >= MAX_STAFF_PER_SHOP:
-            flash(f"You can have at most {MAX_STAFF_PER_SHOP} staff accounts.")
+            flash(f"You can have at most {MAX_STAFF_PER_SHOP} active staff accounts.")
         elif User.query.filter(db.func.lower(User.username) == username.lower()).first():
             flash("That username is already taken.")
         else:
@@ -607,14 +823,61 @@ def staff():
                 member.set_password(password)
                 db.session.add(member)
                 db.session.commit()
+                audit('staff_created', username, user=owner)
                 flash(f"Staff account '{username}' created.")
             except IntegrityError:
                 db.session.rollback()
                 flash("That username is already taken.")
         return redirect(url_for('staff'))
 
-    team = User.query.filter_by(spaza_id=owner.spaza_id, role='staff').order_by(User.username).all()
+    team = (User.query.filter_by(spaza_id=owner.spaza_id, role='staff')
+            .order_by(User.active.desc(), User.username).all())
     return render_template("staff.html", team=team)
+
+
+def find_staff_member(member_id):
+    """Only staff of the logged-in owner's own shop can be found."""
+    owner = current_user()
+    return User.query.filter_by(id=member_id, spaza_id=owner.spaza_id, role='staff').first_or_404()
+
+
+@app.route("/staff/<int:member_id>/remove", methods=['POST'])
+@permission_required('manage_staff')
+def remove_staff(member_id):
+    member = find_staff_member(member_id)
+    member.active = False
+    member.session_version += 1  # any open session of theirs stops working now
+    db.session.commit()
+    audit('staff_removed', member.username)
+    flash(f"'{member.username}' can no longer log in.")
+    return redirect(url_for('staff'))
+
+
+@app.route("/staff/<int:member_id>/restore", methods=['POST'])
+@permission_required('manage_staff')
+def restore_staff(member_id):
+    member = find_staff_member(member_id)
+    member.active = True
+    db.session.commit()
+    audit('staff_restored', member.username)
+    flash(f"'{member.username}' can log in again.")
+    return redirect(url_for('staff'))
+
+
+@app.route("/staff/<int:member_id>/password", methods=['POST'])
+@permission_required('manage_staff')
+def reset_staff_password(member_id):
+    member = find_staff_member(member_id)
+    new = request.form.get('password', '')
+    if password_error(new):
+        flash(password_error(new))
+    else:
+        member.set_password(new)
+        member.session_version += 1
+        db.session.commit()
+        audit('staff_password_reset', member.username)
+        flash(f"New password set for '{member.username}'.")
+    return redirect(url_for('staff'))
 
 
 # ---------------------------------------------------------------------------
@@ -643,8 +906,9 @@ def seed():
 
 
 with app.app_context():
-    db.create_all()
+    ensure_schema()
     seed()
+    prune_audit()
 
 
 if __name__ == '__main__':

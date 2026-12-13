@@ -2,12 +2,17 @@
 {% block title %}Dashboard{% endblock %}
 
 {% block body %}
+<div class="dashboard">
 <h1>Welcome, {{ user.username }}</h1>
 <p>Role: {{ user.role }} &middot; Shop: {{ user.spaza.name }}</p>
 
-<p><a class="btn" href="{{ url_for('new_sale') }}">Record a sale</a></p>
+{% if can('sell') %}<p><a class="btn" href="{{ url_for('new_sale') }}">Record a sale</a></p>{% endif %}
 
 {% if report %}
+{% if report.failed_logins_24h %}
+<p class="flash warn">{{ report.failed_logins_24h }} failed login attempt(s) on your shop's accounts in the last 24 hours. <a href="{{ url_for('activity') }}">Review activity</a></p>
+{% endif %}
+
 <h2>Today</h2>
 <div class="stats">
     <div class="stat"><span>Total</span><strong>R{{ '%.2f' % (report.total_cents / 100) }}</strong></div>
@@ -46,6 +51,8 @@
 {% endif %}
 
 <p><a class="btn" href="{{ url_for('items') }}">Manage items</a>
-   <a class="btn" href="{{ url_for('staff') }}">Manage staff</a></p>
+   <a class="btn" href="{{ url_for('staff') }}">Manage staff</a>
+   <a class="btn" href="{{ url_for('activity') }}">Activity log</a></p>
 {% endif %}
+</div>
 {% endblock %}
