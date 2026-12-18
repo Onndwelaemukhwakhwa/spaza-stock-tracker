@@ -7,6 +7,16 @@
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 <form method="post" class="card">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="hp" aria-hidden="true">
+        <label>Leave this field empty
+            <input type="text" name="website" tabindex="-1" autocomplete="off">
+        </label>
+    </div>
+    {% if needs_code %}
+    <label>Invite code
+        <input type="password" name="invite_code" maxlength="64" autocomplete="off" required>
+    </label>
+    {% endif %}
     <label>Shop name
         <input type="text" name="shop_name" maxlength="100" required autofocus>
     </label>

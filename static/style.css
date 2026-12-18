@@ -53,3 +53,25 @@ body.page-staff::before           { background-image: linear-gradient(rgba(0,0,0
 body.page-activity::before        { background-image: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(img/activity.jpg); }
 body.page-change_password::before { background-image: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(img/password.jpg); }
 body.page-error::before           { background-image: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(img/error.jpg); }
+
+/* Honeypot field for the sign-up form: invisible to people, tempting to bots. */
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+
+/* Backgrounds for the newer pages (they reuse the existing photos) */
+body.page-item_detail::before, body.page-item_history::before { background-image: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(img/items.jpg); }
+body.page-sales_history::before, body.page-sale_detail::before { background-image: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(img/new_sale.jpg); }
+body.page-reports::before { background-image: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.35)), url(img/dashboard.jpg); }
+
+/* Filters, tabs, pager, progress bars */
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 8px; }
+.filters label { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+select { padding: 10px; font-size: 16px; border: 1px solid #bbb; border-radius: 6px; background: #fff; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.tabs a { padding: 6px 12px; border-radius: 16px; background: #e8eef5; color: #1f4e79; text-decoration: none; }
+.tabs a.on { background: #1f4e79; color: #fff; }
+.pager { display: flex; gap: 12px; align-items: center; }
+progress { width: 100%; min-width: 120px; height: 14px; }
+td.bar { width: 40%; }
+label.check { flex-direction: row; align-items: center; gap: 8px; }
+label.check input { width: auto; }
+.badge.warn { background: #fff4e5; color: #8a5a00; }

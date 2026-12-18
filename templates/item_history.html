@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "_pager.html" import pager %}
+{% block title %}History: {{ item.name }}{% endblock %}
+
+{% block body %}
+<h1>Stock history: {{ item.name }}</h1>
+<p>In stock now: <strong>{{ item.stock_quantity }}</strong> &middot; <a href="{{ url_for('item_detail', item_id=item.id) }}">Back to {{ item.name }}</a></p>
+<div class="table-wrap">
+<table>
+    <tr><th>When</th><th>What</th><th>Change</th><th>Stock after</th><th>By</th><th>Cost</th><th>Note</th></tr>
+    {% for m in movements %}
+    <tr>
+        <td>{{ m.time }}</td><td>{{ m.kind }}</td><td>{{ '%+d' % m.change }}</td><td>{{ m.after }}</td><td>{{ m.who }}</td>
+        <td>{% if m.cost_cents is not none %}{{ m.cost_cents | rand }}{% endif %}</td>
+        <td>{{ m.note }}{% if m.sale_id %} (<a href="{{ url_for('sale_detail', sale_id=m.sale_id) }}">sale #{{ m.sale_id }}</a>){% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7">No movements recorded yet.</td></tr>
+    {% endfor %}
+</table>
+</div>
+{{ pager('item_history', page, pages, {'item_id': item.id}) }}
+{% endblock %}

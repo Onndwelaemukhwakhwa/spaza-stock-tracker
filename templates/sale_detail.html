@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Sale #{{ sale.id }}{% endblock %}
+
+{% block body %}
+<h1>Sale #{{ sale.id }}
+    {% if sale.status == 'refunded' %}<span class="badge off">Refunded</span>{% else %}<span class="badge ok">Completed</span>{% endif %}</h1>
+<p>{{ when }} &middot; recorded by {{ sale.user.username }} &middot; paid by {{ sale.payment_method }}
+   &middot; <a href="{{ url_for('sales_history') }}">Back to sales</a></p>
+<div class="table-wrap">
+<table>
+    <tr><th>Item</th><th>Quantity</th><th>Price each</th><th>Line total</th></tr>
+    {% for line in lines %}
+    <tr><td>{{ line.name }}</td><td>{{ line.qty }}</td><td>{{ line.price_cents | rand }}</td><td>{{ line.total_cents | rand }}</td></tr>
+    {% endfor %}
+    <tr><th colspan="3">Total</th><th>{{ sale.total_cents | rand }}</th></tr>
+</table>
+</div>
+
+{% if sale.status == 'refunded' %}
+<p class="flash warn">Refunded on {{ refunded_when }} by {{ refunder }}. Reason: {{ sale.refund_reason }}.
+   The goods went back into stock and this sale no longer counts as income.</p>
+{% elif can('refund_sales') %}
+<h2>Refund this sale</h2>
+<p class="hint">A refund takes the whole sale back: every item returns to stock and the sale stops counting in your reports. Hand the money back to the customer yourself.</p>
+<form method="post" action="{{ url_for('refund_sale', sale_id=sale.id) }}" class="card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Reason (3 to 200 characters)
+        <input name="reason" maxlength="200" minlength="3" required>
+    </label>
+    <label class="check"><input type="checkbox" name="confirm" value="yes" required> Yes, refund the whole sale</label>
+    <button type="submit" class="danger">Refund sale #{{ sale.id }}</button>
+</form>
+{% endif %}
+{% endblock %}

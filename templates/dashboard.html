@@ -42,7 +42,7 @@
 <table>
     <tr><th>Time</th><th>Recorded by</th><th>Paid by</th><th>Total</th></tr>
     {% for s in report.recent %}
-    <tr><td>{{ s.time }}</td><td>{{ s.by }}</td><td>{{ s.method }}</td><td>R{{ '%.2f' % (s.total_cents / 100) }}</td></tr>
+    <tr class="{{ 'removed' if s.status == 'refunded' else '' }}"><td><a href="{{ url_for('sale_detail', sale_id=s.id) }}">{{ s.time }}</a></td><td>{{ s.by }}</td><td>{{ s.method }}</td><td>R{{ '%.2f' % (s.total_cents / 100) }}{% if s.status == 'refunded' %} <span class="badge off">Refunded</span>{% endif %}</td></tr>
     {% endfor %}
 </table>
 </div>
@@ -51,6 +51,8 @@
 {% endif %}
 
 <p><a class="btn" href="{{ url_for('items') }}">Manage items</a>
+   <a class="btn" href="{{ url_for('sales_history') }}">Sales history</a>
+   <a class="btn" href="{{ url_for('reports') }}">Reports</a>
    <a class="btn" href="{{ url_for('staff') }}">Manage staff</a>
    <a class="btn" href="{{ url_for('activity') }}">Activity log</a></p>
 {% endif %}

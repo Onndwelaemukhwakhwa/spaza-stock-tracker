@@ -1,0 +1,7 @@
+line-length = 120
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "W", "B", "UP", "SIM"]
+# E501: long lines are fine in templates-as-strings and tests; SIM102/SIM108/UP031: style-only suggestions
+ignore = ["E501", "SIM102", "SIM108", "UP031"]

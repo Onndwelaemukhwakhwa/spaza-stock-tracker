@@ -249,3 +249,42 @@ $RECYCLE.BIN/
 
 # End of https://www.toptal.com/developers/gitignore/api/visualstudiocode,python,osx,windows
 logs/
+
+# Added by the security review
+.env.*
+!.env.example
+Website-pics/
+
+# Database session files
+Spaza Stock Tracker.session.sql
+
+# Environment variables
+.env
+
+# Python virtual environment
+env/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Test cache
+.pytest_cache/
+
+# Database session files
+Spaza Stock Tracker.session.sql
+
+# Environment variables
+.env
+
+# Python virtual environment
+env/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Test cache
+.pytest_cache/

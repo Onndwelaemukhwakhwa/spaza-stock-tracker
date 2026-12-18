@@ -1,42 +1,63 @@
 {% extends "base.html" %}
+{% from "_pager.html" import pager %}
 {% block title %}Items{% endblock %}
 
 {% block body %}
-<div class="items">
 <h1>Stock</h1>
 
 <h2>Add item</h2>
 <form method="post" class="card">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input name="name" placeholder="Name" maxlength="100" required>
-    <input name="price" type="number" step="0.01" min="0.01" max="100000" placeholder="Price (R)" required>
+    <input name="price" type="number" step="0.01" min="0.01" max="100000" placeholder="Selling price (R)" required>
+    <input name="cost" type="number" step="0.01" min="0.01" max="100000" placeholder="Cost price (R), optional: lets the reports show your profit">
     <input name="stock" type="number" min="0" max="1000000" placeholder="Stock" required>
     <input name="threshold" type="number" min="0" max="1000000" value="5" placeholder="Low-stock level" required>
     <button type="submit">Add</button>
 </form>
 
-<h2>Current stock</h2>
+<h2>Your items</h2>
+<form method="get" class="filters">
+    <input name="q" value="{{ q }}" maxlength="50" placeholder="Search by name">
+    <input type="hidden" name="filter" value="{{ view }}">
+    <button type="submit">Search</button>
+</form>
+<p class="tabs">
+    <a class="{{ 'on' if view == 'all' else '' }}" href="{{ url_for('items', q=q) }}">All</a>
+    <a class="{{ 'on' if view == 'low' else '' }}" href="{{ url_for('items', filter='low', q=q) }}">Running low</a>
+    <a class="{{ 'on' if view == 'archived' else '' }}" href="{{ url_for('items', filter='archived', q=q) }}">Archived ({{ archived_count }})</a>
+</p>
 <div class="table-wrap">
 <table>
-    <tr><th>Item</th><th>Price</th><th>Stock</th><th>Restock</th></tr>
+    <tr><th>Item</th><th>Price</th><th>Cost</th><th>Margin</th><th>Stock</th><th>Quick restock</th><th></th></tr>
     {% for item in items %}
-    <tr>
-        <td>{{ item.name }}{% if item.is_low_stock() %} <strong class="low">(LOW)</strong>{% endif %}</td>
-        <td>R{{ '%.2f' % (item.price_cents / 100) }}</td>
+    <tr class="{{ '' if item.active else 'removed' }}">
+        <td>{{ item.name }}{% if item.active and item.is_low_stock() %} <strong class="low">(LOW)</strong>{% endif %}</td>
+        <td>{{ item.price_cents | rand }}</td>
+        <td>{% if item.cost_cents %}{{ item.cost_cents | rand }}{% else %}-{% endif %}</td>
+        <td>{% if item.cost_cents %}{{ '%.0f' % ((item.price_cents - item.cost_cents) * 100 / item.price_cents) }}%{% else %}-{% endif %}</td>
         <td>{{ item.stock_quantity }}</td>
         <td>
+            {% if item.active %}
             <form method="post" action="{{ url_for('restock', item_id=item.id) }}" class="inline">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input name="quantity" type="number" min="1" max="1000000" required>
                 <button type="submit">Add</button>
             </form>
+            {% else %}
+            <form method="post" action="{{ url_for('restore_item', item_id=item.id) }}" class="inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit">Restore</button>
+            </form>
+            {% endif %}
         </td>
+        <td><a href="{{ url_for('item_detail', item_id=item.id) }}">Edit</a></td>
     </tr>
     {% else %}
-    <tr><td colspan="4">No items yet. Add your first one above.</td></tr>
+    <tr><td colspan="7">{% if q or view != 'all' %}No items match.{% else %}No items yet. Add your first one above.{% endif %}</td></tr>
     {% endfor %}
 </table>
 </div>
-</div>
-
+{{ pager('items', page, pages, {'q': q, 'filter': view}) }}
+<p class="hint">{{ total }} item(s). <a href="{{ url_for('export_inventory') }}">Download inventory (CSV)</a></p>
 {% endblock %}

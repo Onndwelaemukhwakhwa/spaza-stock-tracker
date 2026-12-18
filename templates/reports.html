@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Reports{% endblock %}
+
+{% block body %}
+<h1>Reports</h1>
+<p class="tabs">
+    <a class="{{ 'on' if preset == 'today' else '' }}" href="{{ url_for('reports', range='today') }}">Today</a>
+    <a class="{{ 'on' if preset == '7d' else '' }}" href="{{ url_for('reports', range='7d') }}">Last 7 days</a>
+    <a class="{{ 'on' if preset == '30d' else '' }}" href="{{ url_for('reports', range='30d') }}">Last 30 days</a>
+    <a class="{{ 'on' if preset == 'month' else '' }}" href="{{ url_for('reports', range='month') }}">This month</a>
+</p>
+<form method="get" class="filters">
+    <label>From <input type="date" name="from" value="{{ d_from.isoformat() }}" required></label>
+    <label>To <input type="date" name="to" value="{{ d_to.isoformat() }}" required></label>
+    <button type="submit">Show</button>
+</form>
+<p class="hint">{{ d_from.isoformat() }} to {{ d_to.isoformat() }} (South African time, at most 92 days).</p>
+
+<h2>Income</h2>
+<div class="stats">
+    <div class="stat"><span>Income</span><strong>{{ revenue | rand }}</strong></div>
+    <div class="stat"><span>Sales</span><strong>{{ sales_count }}</strong></div>
+    <div class="stat"><span>Average sale</span><strong>{{ average | rand }}</strong></div>
+    <div class="stat"><span>Cash</span><strong>{{ cash_cents | rand }}</strong></div>
+    <div class="stat"><span>Card</span><strong>{{ card_cents | rand }}</strong></div>
+    <div class="stat"><span>Refunded</span><strong>{{ refunded_cents | rand }}</strong></div>
+</div>
+<p class="hint">{{ refunded_count }} refunded sale(s) are left out of income. Match the card figure to your card machine's slips.</p>
+
+<h2>Profit</h2>
+{% if units_costed %}
+<div class="stats">
+    <div class="stat"><span>Gross profit</span><strong>{{ gross_profit | rand }}</strong></div>
+    <div class="stat"><span>Margin</span><strong>{{ margin }}%</strong></div>
+    <div class="stat"><span>Cost of goods sold</span><strong>{{ cost_of_goods | rand }}</strong></div>
+</div>
+<p class="hint">Gross profit = what you sold minus what those goods cost you, counting only items that have a cost price.
+   {% if coverage < 100 %}<strong>{{ coverage }}% of the units sold</strong> had a cost price. Add cost prices on the Items page for the rest.{% else %}Every unit sold had a cost price.{% endif %}</p>
+{% else %}
+<p>No profit figures yet: none of the items sold in this period has a cost price. Add cost prices on the <a href="{{ url_for('items') }}">Items page</a>.</p>
+{% endif %}
+<p>Spent on stock deliveries in this period: <strong>{{ spent_cents | rand }}</strong> ({{ deliveries }} delivery record(s) with a cost).</p>
+
+<h2>Best sellers</h2>
+<div class="table-wrap">
+<table>
+    <tr><th>Item</th><th>Units sold</th><th>Income</th></tr>
+    {% for t in top_items %}
+    <tr><td>{{ t.name }}</td><td>{{ t.units }}</td><td>{{ t.cents | rand }}</td></tr>
+    {% else %}
+    <tr><td colspan="3">No sales in this period.</td></tr>
+    {% endfor %}
+</table>
+</div>
+
+<h2>Day by day</h2>
+<div class="table-wrap">
+<table>
+    <tr><th>Day</th><th>Sales</th><th>Income</th><th></th></tr>
+    {% for d in days %}
+    <tr><td>{{ d.day }}</td><td>{{ d.count }}</td><td>{{ d.cents | rand }}</td>
+        <td class="bar"><progress value="{{ d.cents }}" max="{{ best if best else 1 }}"></progress></td></tr>
+    {% endfor %}
+</table>
+</div>
+
+<h2>Download</h2>
+<p>
+    <a class="btn" href="{{ url_for('export_sales', **args) }}">Sales (CSV)</a>
+    <a class="btn" href="{{ url_for('export_movements', **args) }}">Stock movements (CSV)</a>
+    <a class="btn" href="{{ url_for('export_inventory') }}">Inventory (CSV)</a>
+</p>
+<p class="hint">CSV files open in Excel and Google Sheets. They are a handy backup of your records.</p>
+{% endblock %}

@@ -13,6 +13,8 @@
         <a href="{{ url_for('dashboard') }}">Home</a>
         {% if can('sell') %}<a href="{{ url_for('new_sale') }}">Record sale</a>{% endif %}
         {% if can('manage_items') %}<a href="{{ url_for('items') }}">Items</a>{% endif %}
+        {% if can('view_reports') %}<a href="{{ url_for('sales_history') }}">Sales</a>{% endif %}
+        {% if can('view_reports') %}<a href="{{ url_for('reports') }}">Reports</a>{% endif %}
         {% if can('manage_staff') %}<a href="{{ url_for('staff') }}">Staff</a>{% endif %}
         {% if can('view_activity') %}<a href="{{ url_for('activity') }}">Activity</a>{% endif %}
         <a href="{{ url_for('change_password') }}">Account</a>

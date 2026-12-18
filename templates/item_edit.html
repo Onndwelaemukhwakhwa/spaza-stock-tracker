@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}{{ item.name }}{% endblock %}
+
+{% block body %}
+<h1>{{ item.name }}{% if not item.active %} <span class="badge off">Archived</span>{% endif %}</h1>
+<p>In stock: <strong>{{ item.stock_quantity }}</strong>
+   {% if item.active and item.is_low_stock() %}<strong class="low">(running low)</strong>{% endif %}
+   &middot; <a href="{{ url_for('item_history', item_id=item.id) }}">Full stock history</a>
+   &middot; <a href="{{ url_for('items') }}">Back to items</a></p>
+
+<h2>Details</h2>
+<form method="post" action="{{ url_for('edit_item', item_id=item.id) }}" class="card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Name
+        <input name="name" value="{{ item.name }}" maxlength="100" required>
+    </label>
+    <label>Selling price (R)
+        <input name="price" type="number" step="0.01" min="0.01" max="100000" value="{{ '%.2f' % (item.price_cents / 100) }}" required>
+    </label>
+    <label>Cost price (R), what you pay per unit. Leave empty if you don't know it.
+        <input name="cost" type="number" step="0.01" min="0.01" max="100000" value="{{ '%.2f' % (item.cost_cents / 100) if item.cost_cents else '' }}">
+    </label>
+    <label>Warn me when stock is at or below
+        <input name="threshold" type="number" min="0" max="1000000" value="{{ item.low_stock_threshold }}" required>
+    </label>
+    <button type="submit">Save changes</button>
+</form>
+<p class="hint">Changing the price does not change past sales: each sale keeps the price it was sold at.</p>
+
+{% if item.active %}
+<h2>Restock (a delivery from your supplier)</h2>
+<form method="post" action="{{ url_for('restock', item_id=item.id) }}" class="card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="from" value="detail">
+    <label>How many arrived
+        <input name="quantity" type="number" min="1" max="1000000" required>
+    </label>
+    <label>Total you paid for them (R), optional
+        <input name="total_cost" type="number" step="0.01" min="0.01" max="100000">
+    </label>
+    <label>Supplier, optional
+        <input name="supplier" maxlength="100">
+    </label>
+    <button type="submit">Add stock</button>
+</form>
+
+<h2>Correct the stock count</h2>
+<form method="post" action="{{ url_for('adjust_stock', item_id=item.id) }}" class="card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Change (use a minus to remove, like -2)
+        <input name="change" type="number" min="-1000000" max="1000000" required>
+    </label>
+    <label>Reason (for example: damaged, expired, found in the storeroom)
+        <input name="reason" maxlength="200" minlength="3" required>
+    </label>
+    <button type="submit">Record correction</button>
+</form>
+{% endif %}
+
+<h2>Latest stock movements</h2>
+<div class="table-wrap">
+<table>
+    <tr><th>When</th><th>What</th><th>Change</th><th>Stock after</th><th>By</th><th>Note</th></tr>
+    {% for m in movements %}
+    <tr><td>{{ m.time }}</td><td>{{ m.kind }}</td><td>{{ '%+d' % m.change }}</td><td>{{ m.after }}</td><td>{{ m.who }}</td><td>{{ m.note }}</td></tr>
+    {% else %}
+    <tr><td colspan="6">No movements recorded yet.</td></tr>
+    {% endfor %}
+</table>
+</div>
+
+<h2>{{ 'Archive' if item.active else 'Restore' }}</h2>
+{% if item.active %}
+<p class="hint">Archiving hides the item from sales and stock lists but keeps every past sale and movement. You can restore it later.</p>
+<form method="post" action="{{ url_for('archive_item', item_id=item.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="danger">Archive this item</button>
+</form>
+{% else %}
+<form method="post" action="{{ url_for('restore_item', item_id=item.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">Restore this item</button>
+</form>
+{% endif %}
+{% endblock %}

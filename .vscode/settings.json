@@ -1,3 +1,17 @@
 {
-    "python.terminal.useEnvFile": true
+    "python.terminal.useEnvFile": true,
+    "sqltools.connections": [
+        {
+            "ssh": "Disabled",
+            "previewLimit": 50,
+            "server": "localhost",
+            "port": 5432,
+            "driver": "PostgreSQL",
+            "name": "Spaza Stock Tracker",
+            "group": "Development",
+            "database": "postgres",
+            "username": "postgres",
+            "connectionTimeout": 30
+        }
+    ]
 }

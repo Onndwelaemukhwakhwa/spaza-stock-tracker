@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_pager.html" import pager %}
+{% block title %}Sales history{% endblock %}
+
+{% block body %}
+<h1>Sales history</h1>
+<p class="tabs">
+    <a class="{{ 'on' if preset == 'today' else '' }}" href="{{ url_for('sales_history', range='today', status=status) }}">Today</a>
+    <a class="{{ 'on' if preset == '7d' else '' }}" href="{{ url_for('sales_history', range='7d', status=status) }}">Last 7 days</a>
+    <a class="{{ 'on' if preset == '30d' else '' }}" href="{{ url_for('sales_history', range='30d', status=status) }}">Last 30 days</a>
+    <a class="{{ 'on' if preset == 'month' else '' }}" href="{{ url_for('sales_history', range='month', status=status) }}">This month</a>
+</p>
+<form method="get" class="filters">
+    <label>From <input type="date" name="from" value="{{ d_from.isoformat() }}" required></label>
+    <label>To <input type="date" name="to" value="{{ d_to.isoformat() }}" required></label>
+    <label>Show
+        <select name="status">
+            <option value="all" {{ 'selected' if status == 'all' else '' }}>All sales</option>
+            <option value="completed" {{ 'selected' if status == 'completed' else '' }}>Completed</option>
+            <option value="refunded" {{ 'selected' if status == 'refunded' else '' }}>Refunded</option>
+        </select>
+    </label>
+    <button type="submit">Show</button>
+</form>
+<p><strong>{{ shown_count }}</strong> {{ 'refunded' if status == 'refunded' else 'completed' }} sale(s) worth <strong>{{ shown_cents | rand }}</strong>
+   from {{ d_from.isoformat() }} to {{ d_to.isoformat() }}.
+   <a href="{{ url_for('export_sales', **{'from': d_from.isoformat(), 'to': d_to.isoformat()}) }}">Download these sales (CSV)</a></p>
+<div class="table-wrap">
+<table>
+    <tr><th>#</th><th>When</th><th>Cashier</th><th>Paid by</th><th>Total</th><th>Status</th></tr>
+    {% for s in sales %}
+    <tr class="{{ 'removed' if s.status == 'refunded' else '' }}">
+        <td><a href="{{ url_for('sale_detail', sale_id=s.id) }}">#{{ s.id }}</a></td>
+        <td>{{ s.time }}</td><td>{{ s.by }}</td><td>{{ s.method }}</td><td>{{ s.total_cents | rand }}</td>
+        <td>{% if s.status == 'refunded' %}<span class="badge off">Refunded</span>{% else %}<span class="badge ok">Completed</span>{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6">No sales in this period.</td></tr>
+    {% endfor %}
+</table>
+</div>
+{{ pager('sales_history', page, pages, args) }}
+{% endblock %}
